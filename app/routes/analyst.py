@@ -46,6 +46,8 @@ ARM_LABELS = {
     "market": "Market at submit",
     "none": "No trade",
     "zone_limit": "Watch control — resting limit at the watch zone",
+    "runner_24h": "Runner — half at TP1, half trailed on 1h swings (24h)",
+    "btc_invalidated_exit": "Analyst exits + out when BTC breaks its forecast",
 }
 
 
