@@ -118,8 +118,118 @@ def day_rows(by_arm: dict, arms: tuple = ("analyst", "market", "fixed_rule")) ->
     return [{"day": d, **{k: per[k].get(d) for k in arms}} for d in days]
 
 
+# ── per prompt version (2026-12-05) ──────────────────────────────────────────
+#
+# Owner: "we need to measure AI analyst per version". The engine has split its
+# record by ``prompt_version`` since 2026-12-01 (``by_prompt_version`` on
+# ``read.analyst_outcomes``) and this page never rendered it. Each prompt ran on
+# different days, i.e. in a different market, so the per-arm means of two
+# versions are not comparable. The figure to compare ACROSS versions is the
+# engine's ``paired`` delta: analyst minus market, setup by setup, which cancels
+# the market each version happened to meet. Ops computes none of it.
+
+#: The two populations inside one version. ``taken`` is size > 0 (or no size,
+#: before v3.2); ``passed`` is size 0 — a rejected setup under v3.2/v4 and a
+#: scout under v5. Never pooled: a winning pass offset a losing trade once
+#: (engine #1120).
+VERSION_POPULATIONS = (("taken", "Trades"), ("passed", "Scouts / passes"))
+
+#: v5 §3A's conditions, in the order the prompt states them. Labels only: a
+#: condition the engine publishes and this map lacks renders under its raw key.
+PROMOTION_LABELS = {
+    "moves_at_least_20": "≥ 20 moves",
+    "analyst_above_zero": "analyst > 0",
+    "analyst_above_market": "analyst > market",
+    "ci_low_above_zero": "CI low > 0",
+}
+
+
+def _arm(cell: dict, key: str) -> dict:
+    a = cell.get(key) or {}
+    return {"n": a.get("n"), "avg": a.get("avg_net_pct"), "ci": (a.get("day_clustered") or {})}
+
+
+def _paired_view(p: Any) -> dict | None:
+    """None = an engine predating the pairing (it sends no ``paired``)."""
+    if not isinstance(p, dict):
+        return None
+    ci = p.get("delta_day_clustered") or {}
+    return {"n": p.get("n") or 0, "n_days": p.get("n_days"),
+            "analyst": p.get("analyst_avg_pct"), "other": p.get("other_avg_pct"),
+            "delta": p.get("delta_avg_pct"), "better": p.get("analyst_better_share"),
+            "ci": ci.get("ci95_pct"), "ci_reason": ci.get("reason")}
+
+
+def version_rows(by_version: Any) -> list[dict]:
+    """One row per (version, population), oldest version first.
+
+    Iterates the ENGINE's versions; ``unstamped`` sorts first because it holds
+    the plans written before versions were stamped.
+    """
+    if not isinstance(by_version, dict):
+        return []
+    order = sorted(by_version, key=lambda v: (v != "unstamped",
+                                              (by_version[v] or {}).get("first_day") or "", v))
+    rows = []
+    for v in order:
+        cell = by_version.get(v) or {}
+        for key, label in VERSION_POPULATIONS:
+            pop = cell if key == "taken" else (cell.get("passed") or {})
+            an = _arm(pop, "analyst")
+            rows.append({
+                "version": v, "population": key, "population_label": label,
+                "first_day": cell.get("first_day"), "last_day": cell.get("last_day"),
+                "n_days": cell.get("n_days"),
+                "analyst": an, "market": _arm(pop, "market"),
+                "fixed_rule": _arm(pop, "fixed_rule"),
+                # None = an engine predating the count, never zero.
+                "open": pop.get("analyst_open"),
+                "paired": _paired_view(pop.get("paired")),
+                "n_types": len(pop.get("by_setup") or {}),
+            })
+    return rows
+
+
+def type_rows(cell: Any) -> list[dict]:
+    """Per setup type (``archetype|side``) inside one population of one version.
+
+    Sorted by distinct moves, never by edge: the best-looking of many thin
+    cells is on top by construction otherwise.
+    """
+    if not isinstance(cell, dict):
+        return []
+    out = []
+    for k, t in (cell.get("by_setup") or {}).items():
+        t = t or {}
+        promo = t.get("promotion")
+        conds = (promo or {}).get("conditions") or {}
+        keys = [c for c in PROMOTION_LABELS if c in conds] + \
+               [c for c in conds if c not in PROMOTION_LABELS]
+        out.append({
+            "type": k, "n_moves": t.get("n_moves"),
+            "analyst": _arm(t, "analyst"), "market": _arm(t, "market"),
+            "paired": _paired_view(t.get("paired")),
+            # None = an engine predating the promotion block.
+            "promoted": None if promo is None else bool(promo.get("promoted")),
+            "conditions": [{"key": c, "label": PROMOTION_LABELS.get(c, c),
+                            "known": c in PROMOTION_LABELS, "value": conds.get(c)}
+                           for c in keys],
+        })
+    out.sort(key=lambda r: (-(r["n_moves"] or 0), r["type"]))
+    return out
+
+
+def pick_version(by_version: Any, wanted: str) -> str | None:
+    """The requested version if the engine has it, else the newest by last day."""
+    if not isinstance(by_version, dict) or not by_version:
+        return None
+    if wanted in by_version:
+        return wanted
+    return max(by_version, key=lambda v: ((by_version[v] or {}).get("last_day") or "", v))
+
+
 @router.get("/analyst")
-async def analyst_page(request: Request):
+async def analyst_page(request: Request, version: str = ""):
     api = request.app.state.engine_api
     try:
         out_raw = await api.diag_run("read.analyst_outcomes", {})
@@ -147,6 +257,15 @@ async def analyst_page(request: Request):
         "calibration": outcomes.get("calibration"),
         "walk_version": outcomes.get("walk_version"),
         "days": day_rows(outcomes.get("by_arm") or {}),
+        # None = an engine predating the per-version split (2026-12-01).
+        "has_versions": "by_prompt_version" in outcomes,
+        "versions": version_rows(outcomes.get("by_prompt_version")),
+        "version_keys": [r["version"] for r in version_rows(
+            outcomes.get("by_prompt_version")) if r["population"] == "taken"],
+        "sel_version": (sel := pick_version(outcomes.get("by_prompt_version"), version)),
+        "sel_trades": type_rows((outcomes.get("by_prompt_version") or {}).get(sel) or {}),
+        "sel_scouts": type_rows(((outcomes.get("by_prompt_version") or {}).get(sel)
+                                 or {}).get("passed")),
         "book": outcomes.get("active_book"),
         "recent_closed": outcomes.get("recent_closed"),
         "plans_state": plans_state, "plans_detail": plans_detail,
