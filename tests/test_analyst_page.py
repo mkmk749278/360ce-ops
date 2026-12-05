@@ -468,3 +468,116 @@ def test_an_unreadable_existing_record_names_its_cause(monkeypatch):
     out["existing_signals"] = {"readable": False, "reason": "unreadable"}
     body = _get(monkeypatch, outcomes={"ok": True, "error": "", "result": out})
     assert "could not be read" in body and "unreadable" in body
+# ── per prompt version (2026-12-05) ──────────────────────────────────────────
+
+def _vcell(first, last, days, a, m, paired=True, scouts=None, open_=0):
+    arm = lambda avg, n: {"n": n, "avg_net_pct": avg,
+                          "day_clustered": {"n_days": days, "reason": "fewer than 5 days"}}
+    cell = {"analyst": arm(a, 4), "market": arm(m, 4), "fixed_rule": arm(-0.5, 4),
+            "first_day": first, "last_day": last, "n_days": days,
+            "analyst_open": open_, "by_setup": {},
+            "passed": scouts or {"n": 0, "analyst": {"n": 0}, "market": {"n": 0},
+                                 "fixed_rule": {"n": 0}, "by_setup": {}}}
+    if paired:
+        cell["paired"] = {"vs": "market", "n": 4, "n_days": days, "analyst_avg_pct": a,
+                          "other_avg_pct": m, "delta_avg_pct": round(a - m, 4),
+                          "analyst_better_share": 0.25,
+                          "delta_day_clustered": {"n_days": days,
+                                                  "reason": "fewer than 5 days"}}
+    return cell
+
+
+SCOUTS = {"n": 25, "analyst": {"n": 25, "avg_net_pct": 0.64},
+          "market": {"n": 25, "avg_net_pct": 1.05}, "fixed_rule": {"n": 25},
+          "analyst_open": 7,
+          "paired": {"vs": "market", "n": 25, "n_days": 6, "delta_avg_pct": -0.41,
+                     "analyst_better_share": 0.32,
+                     "delta_day_clustered": {"n_days": 6, "ci95_pct": [-0.9, 0.1]}},
+          "by_setup": {
+              "breakout_retest|short": {
+                  "n_moves": 21, "analyst": {"n": 22, "avg_net_pct": 1.59},
+                  "market": {"n": 22, "avg_net_pct": 1.77},
+                  "paired": {"n": 22, "delta_avg_pct": -0.18,
+                             "delta_day_clustered": {"reason": "fewer than 5 days"}},
+                  "promotion": {"promoted": False, "conditions": {
+                      "moves_at_least_20": True, "analyst_above_zero": True,
+                      "analyst_above_market": False, "ci_low_above_zero": None}}},
+              "range_fade|long": {"n_moves": 3, "analyst": {"n": 4, "avg_net_pct": 0.0},
+                                  "market": {"n": 4, "avg_net_pct": -2.5}}}}
+VERSIONED = {"ok": True, "error": "", "result": {
+    **OUTCOMES["result"],
+    "by_prompt_version": {
+        "v4.0-2026-12-01": _vcell("2026-12-03", "2026-12-04", 2, -0.88, -0.36),
+        "unstamped": _vcell("2026-11-20", "2026-11-25", 6, 0.43, 0.64, paired=False),
+        "v5.0-2026-12-04": _vcell("2026-12-04", "2026-12-05", 2, 3.89, 3.65,
+                                  scouts=SCOUTS, open_=1),
+    }}}
+
+
+def test_versions_render_oldest_first_with_trades_and_scouts_apart():
+    rows = analyst.version_rows(VERSIONED["result"]["by_prompt_version"])
+    assert [r["version"] for r in rows][::2] == ["unstamped", "v4.0-2026-12-01",
+                                                 "v5.0-2026-12-04"]
+    v5 = [r for r in rows if r["version"] == "v5.0-2026-12-04"]
+    assert [r["population"] for r in v5] == ["taken", "passed"]
+    assert v5[1]["analyst"]["n"] == 25 and v5[1]["open"] == 7
+    assert v5[1]["paired"]["delta"] == -0.41 and v5[1]["paired"]["ci"] == [-0.9, 0.1]
+
+
+def test_an_engine_predating_pairing_is_named_not_blank(monkeypatch):
+    rows = analyst.version_rows(VERSIONED["result"]["by_prompt_version"])
+    assert rows[0]["version"] == "unstamped" and rows[0]["paired"] is None
+    body = _get(monkeypatch, outcomes=VERSIONED)
+    assert "engine predates pairing" in body
+
+
+def test_the_newest_version_is_selected_and_its_types_sort_by_moves(monkeypatch):
+    bv = VERSIONED["result"]["by_prompt_version"]
+    assert analyst.pick_version(bv, "") == "v5.0-2026-12-04"
+    assert analyst.pick_version(bv, "v4.0-2026-12-01") == "v4.0-2026-12-01"
+    assert analyst.pick_version(bv, "nope") == "v5.0-2026-12-04"
+    t = analyst.type_rows(bv["v5.0-2026-12-04"]["passed"])
+    assert [r["type"] for r in t] == ["breakout_retest|short", "range_fade|long"]
+    conds = {c["key"]: c["value"] for c in t[0]["conditions"]}
+    assert conds["ci_low_above_zero"] is None and t[0]["promoted"] is False
+    assert t[1]["promoted"] is None and t[1]["paired"] is None
+
+
+def test_the_version_card_renders_delta_and_undecided_promotion(monkeypatch):
+    body = _get(monkeypatch, outcomes=VERSIONED)
+    assert "Per prompt version" in body and "Δ vs market" in body
+    assert "v5.0-2026-12-04 — by setup type" in body
+    assert "CI low &gt; 0 <span class=\"badge badge-muted\">not yet</span>" in body
+    assert "PROMOTED</span>" not in body
+
+
+def test_an_engine_without_the_split_says_so(monkeypatch):
+    body = _get(monkeypatch)
+    assert "NOT REPORTED — this engine publishes no" in body
+
+
+def test_contract_by_prompt_version_carries_what_the_card_reads():
+    """Drive the engine's REAL ``by_prompt_version`` over rows of its own shape."""
+    if not ENGINE_REPO.exists():
+        pytest.skip(ENGINE_ABSENT)
+    sys.path.insert(0, str(ENGINE_REPO))
+    try:
+        from src import analyst_walk as W  # type: ignore
+        base = {"exit_reason": "target", "unfilled": 0, "filled_frac": 1.0,
+                "s_prompt_version": "v5", "s_size": 0.0, "s_archetype": "range_fade",
+                "s_side": "long", "s_symbol": "X", "s_entries": "[]"}
+        rows = []
+        for i in range(3):
+            for arm, net in (("analyst", 1.0), ("market", 0.4), ("fixed_rule", -0.2)):
+                rows.append({**base, "setup_id": f"s{i}", "arm": arm, "status": "resolved",
+                             "net_pct": net, "s_submitted_at": 1_795_000_000 + i * 86400})
+        real = W.by_prompt_version(rows)
+    finally:
+        sys.path.remove(str(ENGINE_REPO))
+    vr = analyst.version_rows(real)
+    scouts = [r for r in vr if r["population"] == "passed"][0]
+    assert scouts["analyst"]["n"] == 3 and scouts["open"] == 0
+    assert scouts["paired"]["n"] == 3 and scouts["paired"]["delta"] == 0.6
+    t = analyst.type_rows(real["v5"]["passed"])[0]
+    assert t["promoted"] is False and all(c["known"] for c in t["conditions"])
+    assert {c["key"] for c in t["conditions"]} == set(analyst.PROMOTION_LABELS)

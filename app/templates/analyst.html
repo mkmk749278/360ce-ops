@@ -144,6 +144,114 @@
   {% endif %}
 </div>
 
+{% macro ci_cell(ci, reason) -%}
+  {%- if ci %}[{{ ci[0]|pct }}, {{ ci[1]|pct }}]{% elif reason %}<span class="muted small">{{ reason }}</span>{% else %}—{% endif -%}
+{%- endmacro %}
+{% macro tick(v) -%}
+  {%- if v is none %}<span class="badge badge-muted">not yet</span>{% elif v %}<span class="badge badge-ok">yes</span>{% else %}<span class="badge badge-bad">no</span>{% endif -%}
+{%- endmacro %}
+
+{% if out_state == 'ok' %}
+<div class="card" id="by-version">
+  <div class="card-title"><h2>Per prompt version</h2>
+    {% call info("How to compare versions", wide=true) %}
+      <p>Each prompt ran on different days, so in a different market. Two
+        versions' <em>Analyst %</em> are not comparable on their own: one may
+        simply have met a better week.</p>
+      <p><strong>Compare versions on Δ vs market.</strong> It is analyst minus
+        the market entry, setup by setup, on the same setups, so the market a
+        version met cancels out. Positive means the analyst's own levels beat
+        just entering at submit.</p>
+      <p><strong>Read n and days before any mean.</strong> The interval
+        resamples whole UTC days and needs 5 of them. Alts move with BTC, so a
+        day of same-side setups is close to one bet; a 1-day version has not
+        been tested however good its mean looks.</p>
+      <p><strong>Trades and scouts are never pooled.</strong> Scouts (and v3.2/v4
+        passes) are size 0: logged, not taken, walked anyway. Every arm is on
+        setups whose analyst arm has resolved; <em>open</em> counts the ones
+        still running, which join as they close.</p>
+      <p>Nothing here reached a subscriber or an order.</p>
+    {% endcall %}
+  </div>
+  {% if not has_versions %}
+    <p class="warn">NOT REPORTED — this engine publishes no
+      <code>by_prompt_version</code>: an engine predating the split, a deploy question.</p>
+  {% elif not versions %}
+    <p class="muted">No resolved setups under any version yet.</p>
+  {% else %}
+    <div class="table-scroll">
+    <table class="data-table">
+      <thead><tr><th>Version</th><th>Population</th><th>Days</th>
+        <th class="num">n <span class="muted small">(open)</span></th>
+        <th class="num">Analyst %</th><th class="num">Market %</th><th class="num">Fixed rule %</th>
+        <th class="num">Δ vs market</th><th class="num">Δ 95% CI (days)</th>
+        <th class="num">Analyst better</th></tr></thead>
+      <tbody>
+      {% for r in versions %}
+        <tr{% if r.version == sel_version %} class="row-sel"{% endif %}>
+          <td>{% if r.population == 'taken' %}<a href="/analyst?version={{ r.version|urlencode }}#by-version"><code>{{ r.version }}</code></a>{% endif %}</td>
+          <td>{{ r.population_label }}</td>
+          <td class="small">{% if r.population == 'taken' %}{% if r.first_day %}{{ r.first_day }} → {{ r.last_day }} · {{ r.n_days }}d{% else %}—{% endif %}{% if r.n_days is not none and r.n_days < 5 %} <span class="badge badge-warn">thin</span>{% endif %}{% endif %}</td>
+          <td class="num"><strong>{{ r.analyst.n if r.analyst.n is not none else '—' }}</strong>{% if r.open is not none %} <span class="muted small">({{ r.open }})</span>{% endif %}</td>
+          <td class="num">{{ r.analyst.avg|pct }}</td>
+          <td class="num">{{ r.market.avg|pct }}</td>
+          <td class="num">{{ r.fixed_rule.avg|pct }}</td>
+          {% if r.paired is none %}
+            <td class="num muted" colspan="3">engine predates pairing</td>
+          {% elif not r.paired.n %}
+            <td class="num">—</td><td class="num">—</td><td class="num">—</td>
+          {% else %}
+            <td class="num"><strong>{{ r.paired.delta|pct }}</strong> <span class="muted small">n {{ r.paired.n }}</span></td>
+            <td class="num">{{ ci_cell(r.paired.ci, r.paired.ci_reason) }}</td>
+            <td class="num">{{ (r.paired.better * 100)|pct if r.paired.better is not none else '—' }}</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+    {% if sel_version %}
+    <h3>{{ sel_version }} — by setup type</h3>
+    <p class="small muted">Sorted by distinct moves (symbol · side · day), never by edge.
+      Pick another version from the table above.</p>
+    {% for title, trows, is_scout in (("Scouts / passes", sel_scouts, true), ("Trades", sel_trades, false)) %}
+      <h4>{{ title }}</h4>
+      {% if not trows %}
+        <p class="muted small">None resolved under this version.</p>
+      {% else %}
+      <div class="table-scroll">
+      <table class="data-table">
+        <thead><tr><th>Type</th><th class="num">Moves / n</th>
+          <th class="num">Analyst %</th><th class="num">Market %</th>
+          <th class="num">Δ vs market (CI)</th>
+          {% if is_scout %}<th>Promotion (v5 §3A)</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for t in trows %}
+          <tr>
+            <td><code>{{ t.type }}</code></td>
+            <td class="num">{{ t.n_moves if t.n_moves is not none else '—' }} / {{ t.analyst.n if t.analyst.n is not none else '—' }}</td>
+            <td class="num">{{ t.analyst.avg|pct }}</td>
+            <td class="num">{{ t.market.avg|pct }}</td>
+            <td class="num">{% if t.paired is none %}<span class="muted small">not reported</span>{% elif t.paired.n %}{{ t.paired.delta|pct }} <span class="muted small">{{ ci_cell(t.paired.ci, t.paired.ci_reason) }}</span>{% else %}—{% endif %}</td>
+            {% if is_scout %}
+            <td class="small">{% if t.promoted is none %}<span class="muted">not reported</span>{% else %}
+              {% if t.promoted %}<span class="badge badge-ok">PROMOTED</span>{% endif %}
+              {% for c in t.conditions %}{{ c.label }} {{ tick(c.value) }}{% if not c.known %} <span class="badge badge-warn">unclassified</span>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+            {% endif %}</td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% endif %}
+    {% endfor %}
+    {% endif %}
+  {% endif %}
+</div>
+{% endif %}
+
 {% if out_state == 'ok' %}
 <div class="card">
   <div class="card-title"><h2>The analyst arm, taken apart</h2>
