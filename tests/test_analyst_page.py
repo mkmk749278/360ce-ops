@@ -436,9 +436,11 @@ def test_contract_the_comparison_is_where_this_page_reads_it(tmp_path, monkeypat
     assert cmp is not None and cmp["rows"][0]["label"].startswith("Existing system")
     assert {r["label"] for r in cmp["rows"][1:]} >= {ARM for ARM in (
         analyst.ARM_LABELS["analyst"], analyst.ARM_LABELS["market"])}
-    assert "by_prompt_version" in real and "analyst_by_archetype_side" in real
+    # The 11-27 draft's arm -> version slice was dropped at merge (2026-12-05):
+    # main's by_prompt_version is version -> cell and has its own card.
+    assert "analyst_by_archetype_side" not in real
     body = _get(monkeypatch, outcomes={"ok": True, "error": "", "result": real})
-    assert "Analyst vs the existing system" in body and "By prompt version" in body
+    assert "Analyst vs the existing system" in body
 
 
 def test_existing_rows_render_first_with_their_numbers(monkeypatch):

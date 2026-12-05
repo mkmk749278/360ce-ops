@@ -177,8 +177,6 @@ async def analyst_page(request: Request):
         "days": day_rows(outcomes.get("by_arm") or {},
                          existing=outcomes.get("existing_signals")),
         "cmp": comparison(outcomes),
-        "by_prompt": outcomes.get("by_prompt_version"),
-        "by_arch": outcomes.get("analyst_by_archetype_side"),
         "book": outcomes.get("active_book"),
         "recent_closed": outcomes.get("recent_closed"),
         "plans_state": plans_state, "plans_detail": plans_detail,

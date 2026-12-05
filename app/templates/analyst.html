@@ -258,39 +258,6 @@
 </div>
 
 <div class="card">
-  <div class="card-title"><h2>By prompt version, and by archetype</h2>
-    {% call info("Why split by prompt") %}
-      <p>Each prompt change is judged on its own rows. Pooled, a new prompt is
-        averaged with the old one and looks like it. Plans before 2026-11-25
-        carried no version stamp and read <em>unstamped (v1)</em>. Realized per
-        setup posted.</p>
-    {% endcall %}
-  </div>
-  {% if by_prompt is none %}
-    <p class="muted">Not reported by this engine (it predates the split).</p>
-  {% else %}
-  <div class="table-scroll"><table class="data-table">
-    <thead><tr><th>Prompt</th><th>Arm</th><th class="num">n</th><th class="num">Win %</th>
-      <th class="num">Avg %</th><th class="num">w/o top 1%</th></tr></thead>
-    <tbody>{% for arm, vers in by_prompt.items() %}{% for v, a in vers.items() %}
-      <tr><td class="nowrap"><code>{{ v }}</code></td><td>{{ arm }}</td><td class="num"><strong>{{ a.n }}</strong></td>
-        <td class="num">{{ (a.win_rate * 100)|pct if a.win_rate is not none else '—' }}</td>
-        <td class="num">{{ a.avg_net_pct|pct }}</td><td class="num">{{ (a.without_top_1pct or {}).avg_net_pct|pct }}</td></tr>
-    {% endfor %}{% endfor %}</tbody></table></div>
-  {% if by_arch %}
-  <div class="table-scroll"><table class="data-table">
-    <thead><tr><th>Analyst archetype · side</th><th class="num">n</th><th class="num">Win %</th>
-      <th class="num">Avg %</th><th class="num">Total %</th></tr></thead>
-    <tbody>{% for k, a in by_arch.items() %}
-      <tr><td class="nowrap">{{ k }}</td><td class="num"><strong>{{ a.n }}</strong></td>
-        <td class="num">{{ (a.win_rate * 100)|pct if a.win_rate is not none else '—' }}</td>
-        <td class="num">{{ a.avg_net_pct|pct }}</td><td class="num">{{ a.total_net_pct|pct }}</td></tr>
-    {% endfor %}</tbody></table></div>
-  {% endif %}
-  {% endif %}
-</div>
-
-<div class="card">
   <div class="card-title"><h2>Forecast calibration</h2>
     {% call info("Brier, and the bar it must clear") %}
       <p>Scored on the analyst arm's FILLED setups only: an unfilled limit
