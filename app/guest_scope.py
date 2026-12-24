@@ -182,11 +182,6 @@ GUEST_READ_ROUTES: frozenset[str] = frozenset(
         # diagnostic catalog — which is itself already guest-readable, so this
         # widens nothing.
         "/system/firestore",
-        # The analyst's plans and dark outcomes — read through the diagnostic
-        # catalog, which a guest can already reach; nothing here writes.
-        "/analyst",
-        # The same setups read as a signal feed (dark, ops-only).
-        "/signals/analyst",
         # -- diagnostics ----------------------------------------------------
         "/truth",
         "/truth/raw.json",
@@ -248,9 +243,6 @@ OWNER_ONLY: dict[str, str] = {
     "/control/access": "the read-only access panel — a guest must not see or mint grants",
     "/control/access/issue": "write — mints access",
     "/control/access/revoke": "write — revokes access",
-    "/control/access/machine/issue": "write — mints an analyst machine token",
-    "/control/access/machine/revoke": "write — revokes an analyst machine token",
-    "/mcp": "machine-token surface for the hourly analyst; never a session route",
     "/control/coindcx": (
         "the CoinDCX venue panel — renders the owner's uid and CoinDCX wallet "
         "balance, and hosts a control that places a real order"

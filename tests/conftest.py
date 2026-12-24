@@ -38,15 +38,19 @@ _tmp = tempfile.mkdtemp(prefix="ops-test-")
 
 os.environ.setdefault("OPS_SESSION_SECRET", "test-secret")
 os.environ.setdefault("OPS_AUTH_TOKEN", "test-token")
-os.environ.setdefault("OPS_APP_TOKENS_PATH", os.path.join(_tmp, "app_tokens.json"))
-os.environ.setdefault("OPS_DEVICE_TOKENS_PATH", os.path.join(_tmp, "devices.json"))
-os.environ.setdefault("OPS_GUEST_ACCESS_PATH", os.path.join(_tmp, "guest_access.json"))
-os.environ.setdefault("OPS_AUDIT_LOG", os.path.join(_tmp, "audit.jsonl"))
-os.environ.setdefault("EXIT_BACKTEST_STATE_DIR", os.path.join(_tmp, "exit_backtest"))
+# Assigned, never ``setdefault``: a pytest-xdist worker inherits the controller's
+# environment, so with a default every worker shared one audit log and one token
+# store, and a test reading "nothing was written" saw another worker's login
+# (test_login_success_is_audited_and_failure_is_not, 2026-12-24).
+os.environ["OPS_APP_TOKENS_PATH"] = os.path.join(_tmp, "app_tokens.json")
+os.environ["OPS_DEVICE_TOKENS_PATH"] = os.path.join(_tmp, "devices.json")
+os.environ["OPS_GUEST_ACCESS_PATH"] = os.path.join(_tmp, "guest_access.json")
+os.environ["OPS_AUDIT_LOG"] = os.path.join(_tmp, "audit.jsonl")
+os.environ["EXIT_BACKTEST_STATE_DIR"] = os.path.join(_tmp, "exit_backtest")
 # The cross-repo contract tests import the engine, whose logger writes to
 # ./logs relative to the cwd — i.e. into this checkout. Keep it in the temp dir.
-os.environ.setdefault("LOG_DIR", os.path.join(_tmp, "engine-logs"))
-os.environ.setdefault("WS_TRACE_LOG_PATH", os.path.join(_tmp, "engine-logs", "ws_trace.log"))
+os.environ["LOG_DIR"] = os.path.join(_tmp, "engine-logs")
+os.environ["WS_TRACE_LOG_PATH"] = os.path.join(_tmp, "engine-logs", "ws_trace.log")
 
 # Never production. ``.invalid`` is reserved and never resolves.
 os.environ["ENGINE_API_BASE"] = "https://engine.test.invalid"
