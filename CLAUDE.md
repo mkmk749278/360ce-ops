@@ -1877,12 +1877,20 @@ unread. The console works for a guest exactly as `GUEST_ACTION_ROUTES`
 documents. **Check the tool before blaming the system, and read the whole
 refusal.**
 
-## `/analyst`, `/signals/analyst` and `/mcp` — removed 2026-12-24
+## `/signals/market-brain` and `/mcp` — the hidden AI test (2026-12-24)
 
-The owner dropped the hourly AI analyst (engine #1135). Its pages, the MCP door
-and the machine tokens went with it, so ops has two credentials again: the owner
-session and read-only guest codes, plus the native app's own app-tokens. A token
-minted before that date opens nothing.
+The hourly AI analyst and its pages (`/analyst`, `/signals/analyst`) were removed on
+2026-12-24. The same day the owner approved a different hidden test, run the same way
+(scheduled Claude sessions on the owner's plan, no paid API), so `/mcp` and the machine
+tokens are back with a new, shorter tool table. `docs/MARKET_BRAIN.md` has the setup.
+
+- **The tool table in `app/routes/mcp.py` is the whole scope.** One tool writes, and what
+  it writes is read by nothing on the money path (asserted engine-side).
+- **Ops computes none of the scores.** The page renders `read.brain_report`, and its test
+  drives the engine's real `submit` and `report`.
+- **A rejected review is an answer, not an error** (`isError: false`): the AI has to read
+  the reasons to correct itself. Only a failed call is an error.
+- "All marks met" arms nothing. Using an action live is a separate owner decision.
 
 ## The 2026-11-25 refinement — three things the live reads taught (#241–#247)
 

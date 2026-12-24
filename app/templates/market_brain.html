@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% from "_info.html" import info %}
+{% block content %}
+
+{%- macro signed(v, places=2) -%}
+{%- if v is none or v is undefined -%}—{%- else -%}<span class="{{ 'pos' if v > 0 else ('neg' if v < 0 else '') }}">{{ '%+.*f'|format(places, v) }}</span>{%- endif -%}
+{%- endmacro -%}
+{%- macro span(c, places=2) -%}
+{%- if c and c.get('ci_low') is not none -%}{{ '%+.*f'|format(places, c['ci_low']) }} to {{ '%+.*f'|format(places, c['ci_high']) }}{%- else -%}<span class="muted">needs 10 days</span>{%- endif -%}
+{%- endmacro -%}
+
+<div class="page-head">
+  <div class="title-row">
+    <h1>Market brain <span class="badge badge-muted">HIDDEN TEST</span></h1>
+    {% call info("What this is", wide=true) %}
+      <p>Once an hour an AI reads the market, the calendar and the news. It forecasts
+      Bitcoin, keeps a diary of events, and may choose an <strong>imaginary</strong>
+      action such as pausing new signals.</p>
+      <p><strong>The live engine ignores all of it.</strong> No signal, size or order
+      changes. The page asks one question: would it have helped?</p>
+      <p>Changing the model or the prompt starts a new test, because the old results
+      belong to a different AI. Days are UTC.</p>
+    {% endcall %}
+  </div>
+</div>
+
+{% if state != 'ok' %}
+<div class="card">
+  {% if state == 'waiting' %}
+  <p><span class="badge badge-muted">WAITING</span> No review has been recorded yet.
+    {% if r.get('rejected') %}{{ r['rejected'] }} rejected so far.{% endif %}</p>
+  {% elif state == 'not_reported' %}
+  <p><span class="badge badge-warn">NOT REPORTED</span> The running engine does not have this test yet.</p>
+  {% elif state == 'unreachable' %}
+  <p><span class="badge badge-err">NO ANSWER</span> We could not ask the engine: <code>{{ detail }}</code></p>
+  {% else %}
+  <p><span class="badge badge-err">FAILED</span> The engine answered with an error: <code>{{ detail }}</code></p>
+  {% endif %}
+</div>
+{% else %}
+{% set cov = t.get('coverage') or {} %}
+{% set fc = t.get('forecasts') or {} %}
+
+{% for reason in t.get('stop') or [] %}
+<div class="card"><p><span class="badge badge-err">STOP RULE</span> {{ reason }}</p></div>
+{% endfor %}
+
+<div class="kpis">
+  <div class="kpi"><div class="kpi-label">Running for</div><div class="kpi-value">{{ '%.1f'|format(t.get('days') or 0) }} days</div>
+    <div class="muted small">since {{ t.get('started_at')|when }}</div></div>
+  <div class="kpi"><div class="kpi-label">Reviews</div><div class="kpi-value">{{ t.get('reviews') }}</div>
+    <div class="muted small">last {{ t.get('last_review_at')|when }}</div></div>
+  <div class="kpi"><div class="kpi-label">Missed hours</div><div class="kpi-value">{{ cov.get('missed') }} of {{ cov.get('due') }}</div>
+    <div class="muted small">last two weeks; the limit is 1 in 10</div></div>
+  <div class="kpi"><div class="kpi-label">Model</div><div class="kpi-value small">{{ t.get('model') }}</div>
+    <div class="muted small">prompt {{ t.get('prompt_version') }}</div></div>
+</div>
+
+<div class="card">
+  <div class="title-row"><h2>Forecasts</h2>
+    {% call info("How forecasts are scored") %}
+      <p>The rival is a <strong>plain guess</strong>: always quoting how often up, flat and
+      down really happened. It knows the answer in advance, so it is hard to beat.</p>
+      <p><strong>Edge</strong> above zero means the AI was better. The range is a 95% range
+      that treats each day as one piece of evidence, because hourly forecasts overlap.</p>
+      <p>An outcome we hold no price for is left out and counted, never guessed.</p>
+    {% endcall %}
+  </div>
+  <div class="table-scroll"><table class="data-table">
+    <thead><tr><th>Forecast</th><th class="num">Scored</th><th class="num">Edge</th><th>95% range</th><th class="num">Edge, large moves</th></tr></thead>
+    <tbody>
+    {% for key, label in forecast_rows %}
+    {% set g = fc.get(key) or {} %}
+    {% set e = g if key == 'btc_all' else (g.get('edge') or {}) %}
+    <tr><td>{{ label }}</td><td class="num">{{ g.get('n', 0) }}</td>
+      <td class="num">{{ signed(e.get('mean'), 4) }}</td>
+      <td class="small nowrap">{% if g.get('n') %}{{ span(e, 4) }}{% else %}—{% endif %}</td>
+      <td class="num">{{ signed((g.get('large_move_edge') or {}).get('mean'), 4) }}</td></tr>
+    {% endfor %}
+    </tbody></table></div>
+  {% set fs = t.get('forecast_status') or {} %}
+  <p class="muted small">{{ fs.get('open', 0) }} still waiting for their hour, {{ fs.get('insufficient', 0) }} without a price.</p>
+</div>
+
+{% for key, title, blurb in (('cut', 'Cutting risk', 'Pausing, blocking or halving. Good when the skipped signals would have lost.'),
+                             ('raise', 'Raising risk', 'Bigger size, or letting a held-back strategy through. Good when the added trades made money.')) %}
+{% set a = t.get(key) or {} %}
+<div class="card">
+  <div class="title-row"><h2>{{ title }}
+    {% if a.get('passed') %}<span class="badge badge-ok">ALL MARKS MET</span>{% else %}<span class="badge badge-muted">NOT PROVEN</span>{% endif %}</h2>
+    {% call info("How actions are scored") %}
+      <p>{{ blurb }}</p>
+      <p>The engine's real closed signals are replayed with and without the action, at the
+      price a user could get and after a {{ r.get('fee_pct') }}% round trip. A held-back
+      trade was never sent, so it uses the engine's own price.</p>
+      <p>Percentages are per trade of one normal size. Meeting every mark arms nothing:
+      using an action live is a separate decision by the owner.</p>
+    {% endcall %}
+  </div>
+  <p>{{ a.get('actions', 0) }} actions in {{ a.get('episodes', 0) }} separate episodes touched
+    <strong>{{ a.get('affected', 0) }}</strong> of {{ a.get('signals', 0) }} signals.
+    Total effect: <strong>{{ signed(a.get('change_total_pct')) }}%</strong>.</p>
+  <div class="table-scroll"><table class="data-table">
+    <thead><tr><th>Pass mark</th><th class="num">Now</th><th>Needed</th><th></th></tr></thead>
+    <tbody>
+    {% for m in a.get('pass_marks') or [] %}
+    <tr><td>{{ m.name }}</td><td class="num">{{ m.value if m.value is not none else '—' }}</td><td class="small">{{ m.needed }}</td>
+      <td>{% if m.ok is sameas true %}<span class="badge badge-ok">met</span>{% elif m.ok is sameas false %}<span class="badge badge-warn">not met</span>{% else %}<span class="muted small">too early</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody></table></div>
+</div>
+{% endfor %}
+
+<div class="card">
+  <h2>Imaginary actions</h2>
+  {% if not r.get('recent_actions') %}<p class="muted">None chosen yet. Doing nothing is the normal answer.</p>{% else %}
+  <div class="table-scroll"><table class="data-table">
+    <thead><tr><th>Started</th><th>Action</th><th>Until</th><th>Reason</th></tr></thead><tbody>
+    {% for a in r['recent_actions'] %}
+    <tr><td class="nowrap small">{{ a.started_at|when }}</td>
+      <td>{{ labels.get(a.kind, a.kind) }} <span class="mono small">{{ target(a) }}</span></td>
+      <td class="nowrap small">{{ (a.ended_at or a.expires_at)|when }}{% if a.ended_at %} <span class="muted">replaced</span>{% endif %}</td>
+      <td class="small">{{ a.reason }}</td></tr>
+    {% endfor %}</tbody></table></div>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Event diary</h2>
+  {% if not r.get('recent_events') %}<p class="muted">No event recorded yet.</p>{% else %}
+  <div class="table-scroll"><table class="data-table">
+    <thead><tr><th>First seen</th><th>Event</th><th class="num">BTC 1h %</th><th class="num">4h</th><th class="num">12h</th><th class="num">24h</th></tr></thead><tbody>
+    {% for e in r['recent_events'] %}
+    <tr><td class="nowrap small">{{ e.first_seen_at|when }}</td>
+      <td class="small">{{ e.title }} <span class="muted">{{ e.kind }}</span></td>
+      {% for h in ('1', '4', '12', '24') %}<td class="num">{{ signed(((e.get('moves') or {}).get(h) or {}).get('btc')) }}</td>{% endfor %}</tr>
+    {% endfor %}</tbody></table></div>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Latest reviews</h2>
+  <div class="table-scroll"><table class="data-table">
+    <thead><tr><th>Time</th><th>Bitcoin up / flat / down</th><th>Summary</th></tr></thead><tbody>
+    {% for v in r.get('recent_reviews') or [] %}
+    <tr><td class="nowrap small">{{ v.at|when }}</td>
+      <td class="nowrap small">{% for f in v.forecasts if f.symbol == 'BTCUSDT' %}{{ f.horizon_h }}h: {{ '%.0f / %.0f / %.0f'|format(f.p_up * 100, f.p_flat * 100, f.p_down * 100) }}{% if f.status == 'scored' %} <span class="muted">was {{ f.outcome }}</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      <td class="small">{{ v.summary or '—' }}</td></tr>
+    {% endfor %}</tbody></table></div>
+  <p class="muted small">{{ r.get('rejected', 0) }} reviews were rejected for breaking a rule.
+    {% if r.get('recent_rejections') %}Latest: {{ r['recent_rejections'][0].errors|join('; ') }}{% endif %}</p>
+</div>
+
+{% if r.get('earlier_tests') %}
+<div class="card">
+  <h2>Earlier tests</h2>
+  <p class="muted small">Ended when the model or prompt changed. Not counted above.</p>
+  <div class="table-scroll"><table class="data-table">
+    <thead><tr><th>Model</th><th>Prompt</th><th>Started</th><th class="num">Days</th><th class="num">Reviews</th><th class="num">Bitcoin edge</th></tr></thead><tbody>
+    {% for x in r['earlier_tests']|reverse %}
+    <tr><td>{{ x.model }}</td><td>{{ x.prompt_version }}</td><td class="nowrap small">{{ x.started_at|when }}</td>
+      <td class="num">{{ '%.1f'|format(x.days) }}</td><td class="num">{{ x.reviews }}</td>
+      <td class="num">{{ signed(x.forecasts.btc_all.mean, 4) }}</td></tr>
+    {% endfor %}</tbody></table></div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

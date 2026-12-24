@@ -45,6 +45,7 @@ os.environ.setdefault("OPS_AUTH_TOKEN", "test-token")
 os.environ["OPS_APP_TOKENS_PATH"] = os.path.join(_tmp, "app_tokens.json")
 os.environ["OPS_DEVICE_TOKENS_PATH"] = os.path.join(_tmp, "devices.json")
 os.environ["OPS_GUEST_ACCESS_PATH"] = os.path.join(_tmp, "guest_access.json")
+os.environ["OPS_MACHINE_TOKENS_PATH"] = os.path.join(_tmp, "machine_tokens.json")
 os.environ["OPS_AUDIT_LOG"] = os.path.join(_tmp, "audit.jsonl")
 os.environ["EXIT_BACKTEST_STATE_DIR"] = os.path.join(_tmp, "exit_backtest")
 # The cross-repo contract tests import the engine, whose logger writes to
