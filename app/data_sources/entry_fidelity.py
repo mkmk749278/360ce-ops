@@ -144,11 +144,19 @@ def rebase_record(rec: dict) -> dict:
         }
     exit_price = implied_exit_price(float(entry), None if pnl is None else float(pnl), direction)
     rebased = rebased_pnl_pct(float(observed), exit_price, direction)
+    # An averaged row's ``entry`` is the engine's averaged price. The exit level
+    # comes from it (``pnl_pct`` was measured from it); the drift comes from the
+    # price that was dispatched, or the averaging reads as a chase.
+    averaged = rec.get("averaged")
+    dispatched = float(rec.get("first_entry_price") or 0.0) if averaged else 0.0
     return {
-        "drift_pct": signed_drift_pct(float(entry), float(observed), direction),
+        "drift_pct": signed_drift_pct(
+            dispatched or float(entry), float(observed), direction
+        ),
         "rebased_pnl_pct": rebased,
         "rebased_be_at_fill_pct": be_at_fill_pnl_pct(
-            rec.get("outcome_label"), None if pnl is None else float(pnl), rebased
+            rec.get("outcome_label"), None if pnl is None else float(pnl), rebased,
+            averaged,
         ),
         "refusal": None,
     }
@@ -163,6 +171,7 @@ def be_at_fill_pnl_pct(
     outcome_label: Optional[str],
     book_pnl_pct: Optional[float],
     rebased: Optional[float],
+    averaged: Optional[bool] = None,
 ) -> Optional[float]:
     """Port of the engine's ``be_at_fill_pnl_pct``.
 
@@ -173,11 +182,13 @@ def be_at_fill_pnl_pct(
     a drifted scratch as a loss of the whole drift, which no user takes. This
     prices that one row class at the book's own offset from its anchor, and
     every other row exactly as rebased. ``None`` when the label is unknown —
-    an unknown label is not "not a break-even".
+    an unknown label is not "not a break-even". An ``averaged`` scratch closed
+    at the averaged price, a loss to anyone who entered once, so it keeps its
+    rebased price.
     """
     if outcome_label is None or rebased is None or book_pnl_pct is None:
         return None
-    if str(outcome_label).upper() == BREAKEVEN_EXIT:
+    if str(outcome_label).upper() == BREAKEVEN_EXIT and not averaged:
         return float(book_pnl_pct)
     return rebased
 
@@ -256,6 +267,11 @@ def summarise(rows: Iterable[dict]) -> dict:
         for r in priced
         if r.get("rebased_be_at_fill_pct") is not None
     ]
+    # Trades the engine averaged down: their recorded result is measured from the
+    # averaged price, which no user holds. ``None`` is a row closed before the
+    # engine said which (2026-12-24), its own count and never "not averaged".
+    out["averaged_rows"] = sum(1 for r in priced if r.get("averaged"))
+    out["averaged_unknown"] = sum(1 for r in priced if r.get("averaged") is None)
     out["breakeven_exits"] = sum(
         1 for r in priced if str(r.get("outcome") or "").upper() == BREAKEVEN_EXIT
     )

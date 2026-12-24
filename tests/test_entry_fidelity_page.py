@@ -154,6 +154,39 @@ def test_the_refusal_NAMES_match_the_engines():
     assert ef.REFUSAL_STALE_OBSERVATION == engine_ef.REFUSAL_STALE_OBSERVATION
 
 
+
+@pytest.mark.parametrize("label", ["BREAKEVEN_EXIT", "TP1_HIT", "SL_HIT"])
+@pytest.mark.parametrize("averaged", [True, False, None])
+def test_an_averaged_trade_agrees_with_the_engine(label, averaged):
+    engine_ef = _engine_module()
+    if "averaged" not in engine_ef.rebase.__code__.co_varnames:
+        pytest.skip("engine beside ops predates averaged entries on the record")
+    # Dispatched at 100, filled at 100.1, averaged down to 98.8, scratched there.
+    kw = {"averaged": averaged, "first_entry_price": 100.0 if averaged else 0.0}
+    theirs = engine_ef.rebase(
+        entry=98.8, pnl_pct=0.0, direction="LONG", observed_entry=100.1,
+        outcome_label=label, **kw,
+    )
+    ours = ef.rebase_record(
+        {"entry": 98.8, "pnl_pct": 0.0, "direction": "LONG",
+         "first_observed_price": 100.1, "outcome_label": label, **kw}
+    )
+    assert ours["drift_pct"] == pytest.approx(theirs.drift_pct, abs=1e-9)
+    assert ours["rebased_be_at_fill_pct"] == pytest.approx(
+        theirs.rebased_be_at_fill_pct, abs=1e-9
+    )
+    if averaged:
+        assert ours["drift_pct"] == pytest.approx(0.1)
+        assert ours["rebased_be_at_fill_pct"] < -1.0
+
+
+def test_averaged_rows_and_unknown_rows_are_counted_apart():
+    base = {"rebase_refusal": None, "entry_drift_pct": 0.1, "pnl_pct": 1.0,
+            "rebased_pnl_pct": 0.9}
+    out = ef.summarise([{**base, "averaged": v} for v in (True, False, None, None)])
+    assert (out["averaged_rows"], out["averaged_unknown"]) == (1, 2)
+
+
 def test_every_field_this_page_reads_is_one_the_ENGINE_actually_writes():
     """#817 with the arrow reversed: a field ops reads and no repo writes is a
     full-looking table describing nothing. Checked against the real record."""
@@ -174,7 +207,7 @@ def test_every_field_this_page_reads_is_one_the_ENGINE_actually_writes():
     for field in (
         "first_observed_price", "first_observed_source", "first_observed_stale",
         "peak_pnl_pct", "trough_pnl_pct", "max_favorable_excursion_pct",
-        "outcome_label", "pair_admission",
+        "outcome_label", "pair_admission", "averaged", "first_entry_price",
     ):
         assert field in written, f"ops reads {field}, the engine does not write it"
 
