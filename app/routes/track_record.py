@@ -343,6 +343,10 @@ def reduce_records(records: Any) -> list[dict]:
             # the stamp"; `pair_admission` is what tells those two apart.
             "promotion_change_pct": rec.get("promotion_change_pct"),
             "entry": rec.get("entry"),
+            # The engine averages a losing signal down and ``entry`` becomes the
+            # average. None = closed before the engine recorded which.
+            "averaged": rec.get("averaged"),
+            "first_entry_price": rec.get("first_entry_price"),
             "stop_loss": rec.get("stop_loss"),
             "pnl_pct": rec.get("pnl_pct"),
             # The price that actually existed when the engine first priced this

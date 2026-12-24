@@ -223,6 +223,12 @@
     of the second row (docs/LONGS_RESEARCH_2026_09_26.md &sect;11 in 360-v2).
   </p>
   <p class="muted small">
+    <strong>Averaged down: {{ fidelity.averaged_rows }}</strong> of these trades, not
+    known for {{ fidelity.averaged_unknown }} closed before the engine recorded it.
+    On those the engine added a second entry while the trade was losing, and the
+    recorded result is measured from the average. A user&#39;s position has one entry.
+  </p>
+  <p class="muted small">
     Every row is measured on the <strong>same {{ fidelity.priced }} trades</strong> &mdash;
     the ones carrying an observation &mdash; so they are comparable to each other and
     none is comparable to the whole-book figures above it. Fees are not charged in
