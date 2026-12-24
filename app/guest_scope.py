@@ -182,6 +182,9 @@ GUEST_READ_ROUTES: frozenset[str] = frozenset(
         # diagnostic catalog — which is itself already guest-readable, so this
         # widens nothing.
         "/system/firestore",
+        # The hidden AI test's scores. Read through the diagnostic catalog, which
+        # a guest can already reach; nothing here writes.
+        "/signals/market-brain",
         # -- diagnostics ----------------------------------------------------
         "/truth",
         "/truth/raw.json",
@@ -243,6 +246,9 @@ OWNER_ONLY: dict[str, str] = {
     "/control/access": "the read-only access panel — a guest must not see or mint grants",
     "/control/access/issue": "write — mints access",
     "/control/access/revoke": "write — revokes access",
+    "/control/access/machine/issue": "write — mints a market brain machine token",
+    "/control/access/machine/revoke": "write — revokes a market brain machine token",
+    "/mcp": "machine-token surface for the hourly market brain; never a session route",
     "/control/coindcx": (
         "the CoinDCX venue panel — renders the owner's uid and CoinDCX wallet "
         "balance, and hosts a control that places a real order"
